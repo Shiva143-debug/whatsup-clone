@@ -1,0 +1,371 @@
+/* WhatsApp Clone Styles */
+
+/* Global Styles */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #f0f2f5;
+}
+
+.App {
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Authentication Styles */
+.auth-container {
+  background: linear-gradient(135deg, #25d366 0%, #128c7e 100%);
+  min-height: 100vh;
+}
+
+.auth-card {
+  border: none;
+  border-radius: 15px;
+  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.auth-card .card-body {
+  padding: 2rem;
+}
+
+/* Chat Layout Styles */
+.chat-layout {
+  background-color: #f0f2f5;
+}
+
+.sidebar-col,
+.chat-col {
+  height: 100vh;
+}
+
+/* Sidebar Styles */
+.sidebar {
+  background-color: #ffffff;
+  border-right: 1px solid #e9ecef;
+}
+
+.sidebar-header {
+  background-color: #f8f9fa;
+  border-bottom: 1px solid #e9ecef;
+}
+
+.sidebar-content {
+  background-color: #ffffff;
+}
+
+.user-item {
+  border: none !important;
+  padding: 1rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.user-item:hover {
+  background-color: #f8f9fa !important;
+}
+
+.user-item.selected,
+.user-item.active {
+  background-color: #e3f2fd !important;
+  border-left: 4px solid #25d366 !important;
+  color:black !important;
+}
+
+/* Chat Window Styles */
+.chat-window {
+  background-color: #ffffff;
+}
+
+.chat-header {
+  background: linear-gradient(135deg, #25d366 0%, #128c7e 100%) !important;
+  border-bottom: 1px solid #e9ecef;
+}
+
+.chat-messages {
+  /* background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><pattern id="chat-bg" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="%23e5ddd5" opacity="0.1"/></pattern></defs><rect width="100" height="100" fill="url(%23chat-bg)"/></svg>');
+  background-color: #ecebea; */
+  background-image: url("https://res.cloudinary.com/dxgbxchqm/image/upload/v1754639395/Screenshot_2025-08-08_131646_cwkoa2.png");
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.chat-input {
+  background-color: #f0f2f5;
+  border-top: 1px solid #e9ecef;
+}
+
+/* Message Bubble Styles */
+.message-bubble-container {
+  animation: fadeInUp 0.3s ease-out;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.message-bubble .own-message .message-content {
+  background: linear-gradient(135deg, #dcf8c6 0%, #b4f9c4 100%) !important;
+  color: #000 !important;
+  margin-left: auto;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.message-bubble .other-message .message-content {
+  background-color: #ffffff !important;
+  border: 1px solid #e9ecef !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.message-content {
+  position: relative;
+  word-wrap: break-word;
+  max-width: 100%;
+}
+
+.message-content::before {
+  content: '';
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* Message tail for own messages */
+.own-message .message-content::before {
+  right: -8px;
+  top: 10px;
+  border-left: 8px solid #dcf8c6;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+}
+
+/* Message tail for other messages */
+.other-message .message-content::before {
+  left: -8px;
+  top: 10px;
+  border-right: 8px solid #ffffff;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+}
+
+/* Typing Indicator */
+.typing-indicator {
+  background-color: #ffffff !important;
+  border: 1px solid #e9ecef;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  animation: fadeInUp 0.3s ease-out;
+}
+
+.typing-dots {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #999;
+  animation: typing 1.4s infinite ease-in-out;
+}
+
+.typing-dots span:nth-child(1) {
+  animation-delay: -0.32s;
+}
+
+.typing-dots span:nth-child(2) {
+  animation-delay: -0.16s;
+}
+
+@keyframes typing {
+  0%, 80%, 100% {
+    transform: scale(0.8);
+    opacity: 0.5;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Scrollbar Styles */
+.chat-messages::-webkit-scrollbar,
+.sidebar-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-messages::-webkit-scrollbar-track,
+.sidebar-content::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+
+.chat-messages::-webkit-scrollbar-thumb,
+.sidebar-content::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 3px;
+}
+
+.chat-messages::-webkit-scrollbar-thumb:hover,
+.sidebar-content::-webkit-scrollbar-thumb:hover {
+  background: #a8a8a8;
+}
+
+/* Responsive Design */
+@media (max-width: 767.98px) {
+  .auth-card .card-body {
+    padding: 1.5rem;
+  }
+  
+  .sidebar-header {
+    padding: 1rem !important;
+  }
+  
+  .user-item {
+    padding: 0.75rem;
+  }
+  
+  .chat-header {
+    padding: 1rem !important;
+  }
+  
+  .chat-messages {
+    padding: 1rem !important;
+  }
+  
+  .chat-input {
+    padding: 1rem !important;
+  }
+  
+  .message-content {
+    max-width: 85% !important;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .auth-container {
+    padding: 1rem;
+  }
+  
+  .message-content {
+    max-width: 90% !important;
+  }
+}
+
+/* Utility Classes */
+.resize-none {
+  resize: none !important;
+}
+
+.min-width-0 {
+  min-width: 0;
+}
+
+/* Loading States */
+.loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+/* Online Status Indicator */
+.online-indicator {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  background-color: #25d366;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+}
+
+/* Custom Button Styles */
+.btn-success {
+  background: linear-gradient(135deg, #25d366 0%, #128c7e 100%);
+  border: none;
+  transition: all 0.3s ease;
+}
+
+.btn-success:hover {
+  background: linear-gradient(135deg, #128c7e 0%, #075e54 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(37, 211, 102, 0.3);
+}
+
+.btn-success:focus {
+  box-shadow: 0 0 0 0.2rem rgba(37, 211, 102, 0.25);
+}
+
+/* Form Styles */
+.form-control:focus {
+  border-color: #25d366;
+  box-shadow: 0 0 0 0.2rem rgba(37, 211, 102, 0.25);
+}
+
+/* Card Styles */
+.card {
+  border: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+/* Animation Classes */
+.fade-in {
+  animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.slide-in-right {
+  animation: slideInRight 0.3s ease-out;
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.slide-in-left {
+  animation: slideInLeft 0.3s ease-out;
+}
+
+@keyframes slideInLeft {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
