@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS messages (
     receiver_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     message_text TEXT NOT NULL,
     message_type VARCHAR(20) DEFAULT 'text',
+    file_data JSONB DEFAULT NULL,
     is_read BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

@@ -17,6 +17,22 @@ CREATE TABLE IF NOT EXISTS contacts (
     UNIQUE(user_id, contact_user_id)
 );
 
+-- Create conversations table if it doesn't exist
+CREATE TABLE IF NOT EXISTS conversations (
+    id SERIAL PRIMARY KEY,
+    user1_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    user2_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    last_message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user1_id, user2_id),
+    CHECK (user1_id < user2_id)
+);
+
+-- Add file_data column to messages table for file attachments
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS file_data JSONB;
+
 -- Create index for better performance
 CREATE INDEX IF NOT EXISTS idx_contacts_user_id ON contacts(user_id);
 CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
+CREATE INDEX IF NOT EXISTS idx_conversations_users ON conversations(user1_id, user2_id);
+CREATE INDEX IF NOT EXISTS idx_messages_file_data ON messages USING GIN (file_data);

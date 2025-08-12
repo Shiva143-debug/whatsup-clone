@@ -66,9 +66,13 @@ export const SocketProvider = ({ children }) => {
     }
   }, [isAuthenticated, token, user]);
 
-  const sendMessage = (receiverId, messageText) => {
+  const sendMessage = (receiverId, messageText, fileData = null) => {
     if (socket) {
-      socket.emit('send_message', { receiverId, messageText });
+      socket.emit('send_message', { 
+        receiverId, 
+        messageText,
+        fileData: fileData || null
+      });
     }
   };
 

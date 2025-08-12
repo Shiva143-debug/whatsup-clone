@@ -48,6 +48,14 @@ export const authAPI = {
 export const usersAPI = {
   getAllUsers: () => api.get('/users'),
   getUserById: (id) => api.get(`/users/${id}`),
+  updateAvatar: (formData) => {
+    return api.post('/users/update-avatar', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+  },
+  removeAvatar: () => api.delete('/users/remove-avatar'),
 };
 
 // Messages API

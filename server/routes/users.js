@@ -1,8 +1,44 @@
 const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
 const pool = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
 
 const router = express.Router();
+
+// Configure multer for file uploads
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const uploadDir = path.join(__dirname, '../uploads/avatars');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, 'avatar-' + uniqueSuffix + path.extname(file.originalname));
+  }
+});
+
+const upload = multer({
+  storage: storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB limit
+  },
+  fileFilter: function (req, file, cb) {
+    const allowedTypes = /jpeg|jpg|png|gif/;
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+    const mimetype = allowedTypes.test(file.mimetype);
+
+    if (mimetype && extname) {
+      return cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed'));
+    }
+  }
+});
 
 // Get user's contacts (only contacts can be seen in chat)
 router.get('/', authenticateToken, async (req, res) => {
@@ -49,6 +85,99 @@ router.get('/:id', authenticateToken, async (req, res) => {
     res.json({ user: result.rows[0] });
   } catch (error) {
     console.error('Get user error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Update user profile image
+router.post('/update-avatar', authenticateToken, upload.single('avatar'), async (req, res) => {
+  try {
+    const userId = req.user.id;
+    
+    if (!req.file) {
+      return res.status(400).json({ error: 'No image file provided' });
+    }
+
+    // Get current user to check if they have an existing avatar
+    const currentUser = await pool.query(
+      'SELECT avatar_url FROM users WHERE id = $1',
+      [userId]
+    );
+
+    // Delete old avatar file if it exists and is not a default/external URL
+    if (currentUser.rows[0]?.avatar_url && 
+        currentUser.rows[0].avatar_url.includes('/uploads/avatars/')) {
+      const oldFilePath = path.join(__dirname, '..', currentUser.rows[0].avatar_url);
+      if (fs.existsSync(oldFilePath)) {
+        fs.unlinkSync(oldFilePath);
+      }
+    }
+
+    // Create the avatar URL
+    const avatarUrl = `/uploads/avatars/${req.file.filename}`;
+
+    // Update user's avatar URL in database
+    const result = await pool.query(
+      'UPDATE users SET avatar_url = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id, username, phone_number, email, avatar_url',
+      [avatarUrl, userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({
+      message: 'Profile image updated successfully',
+      user: result.rows[0]
+    });
+  } catch (error) {
+    console.error('Update avatar error:', error);
+    
+    // Clean up uploaded file if there was an error
+    if (req.file && fs.existsSync(req.file.path)) {
+      fs.unlinkSync(req.file.path);
+    }
+    
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Remove user profile image (set to default)
+router.delete('/remove-avatar', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    // Get current user to check if they have an existing avatar
+    const currentUser = await pool.query(
+      'SELECT avatar_url FROM users WHERE id = $1',
+      [userId]
+    );
+
+    // Delete old avatar file if it exists and is not a default/external URL
+    if (currentUser.rows[0]?.avatar_url && 
+        currentUser.rows[0].avatar_url.includes('/uploads/avatars/')) {
+      const oldFilePath = path.join(__dirname, '..', currentUser.rows[0].avatar_url);
+      if (fs.existsSync(oldFilePath)) {
+        fs.unlinkSync(oldFilePath);
+      }
+    }
+
+    // Update user's avatar URL to null (default)
+    const result = await pool.query(
+      'UPDATE users SET avatar_url = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, username, phone_number, email, avatar_url',
+      [userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({
+      message: 'Profile image removed successfully',
+      user: result.rows[0]
+    });
+  } catch (error) {
+    console.error('Remove avatar error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

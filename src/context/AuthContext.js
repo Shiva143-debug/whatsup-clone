@@ -60,6 +60,11 @@ const authReducer = (state, action) => {
         isAuthenticated: true,
         loading: false
       };
+    case 'UPDATE_USER':
+      return {
+        ...state,
+        user: action.payload
+      };
     default:
       return state;
   }
@@ -165,12 +170,17 @@ export const AuthProvider = ({ children }) => {
     dispatch({ type: 'CLEAR_ERROR' });
   }, [dispatch]);
 
+  const updateUser = useCallback((userData) => {
+    dispatch({ type: 'UPDATE_USER', payload: userData });
+  }, [dispatch]);
+
   const value = {
     ...state,
     login,
     register,
     logout,
-    clearError
+    clearError,
+    updateUser
   };
 
   return (

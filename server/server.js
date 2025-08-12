@@ -10,6 +10,7 @@ const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const messageRoutes = require('./routes/messages');
 const contactRoutes = require('./routes/contacts');
+const voiceRoutes = require('./routes/voice');
 
 const app = express();
 const server = http.createServer(app);
@@ -35,11 +36,15 @@ const io = socketIo(server, {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Serve static files for uploaded avatars
+app.use('/uploads', express.static('uploads'));
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/contacts', contactRoutes);
+app.use('/api/voice', voiceRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -106,7 +111,7 @@ io.on('connection', async (socket) => {
   // Handle sending messages
   socket.on('send_message', async (data) => {
     try {
-      const { receiverId, messageText } = data;
+      const { receiverId, messageText, fileData } = data;
       
       // Validate input
       if (!receiverId || !messageText || messageText.trim().length === 0) {
@@ -121,14 +126,33 @@ io.on('connection', async (socket) => {
         return;
       }
 
+      // Determine message type and prepare file data
+      let messageType = 'text';
+      let fileDataToStore = null;
+
+      if (fileData) {
+        messageType = fileData.fileType || 'file';
+        fileDataToStore = {
+          fileName: fileData.fileName,
+          fileSize: fileData.fileSize,
+          mimeType: fileData.mimeType,
+          base64Data: fileData.base64Data
+        };
+      }
+
       // Insert message into database
       const result = await pool.query(`
-        INSERT INTO messages (sender_id, receiver_id, message_text, message_type)
-        VALUES ($1, $2, $3, 'text')
-        RETURNING id, sender_id, receiver_id, message_text, message_type, is_read, created_at
-      `, [socket.userId, receiverId, messageText.trim()]);
+        INSERT INTO messages (sender_id, receiver_id, message_text, message_type, file_data)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id, sender_id, receiver_id, message_text, message_type, file_data, is_read, created_at
+      `, [socket.userId, receiverId, messageText.trim(), messageType, fileDataToStore ? JSON.stringify(fileDataToStore) : null]);
 
       const message = result.rows[0];
+
+      // Parse file_data if it exists
+      if (message.file_data) {
+        message.file_data = JSON.parse(message.file_data);
+      }
 
       // Get sender info
       const senderInfo = await pool.query(
@@ -159,7 +183,7 @@ io.on('connection', async (socket) => {
       // Send message to receiver if they're online
       socket.to(`user_${receiverId}`).emit('new_message', messageWithSender);
 
-      console.log(`Message sent from ${socket.username} to user ${receiverId}`);
+      console.log(`${messageType} message sent from ${socket.username} to user ${receiverId}`);
     } catch (error) {
       console.error('Error sending message:', error);
       socket.emit('error', { message: 'Failed to send message' });
@@ -202,6 +226,35 @@ io.on('connection', async (socket) => {
     } catch (error) {
       console.error('Error marking messages as read:', error);
     }
+  });
+
+  // Handle call events
+  socket.on('callUser', ({ userToCall, signalData, from, name, callType }) => {
+    console.log(`📞 Call initiated: ${name} (${from}) calling user ${userToCall} - ${callType} call`);
+    
+    // Send call signal to the target user
+    socket.to(`user_${userToCall}`).emit('callUser', {
+      signal: signalData,
+      from: from,
+      name: name,
+      callType: callType
+    });
+    
+    console.log(`📞 Call signal sent to user ${userToCall}`);
+  });
+
+  socket.on('answerCall', ({ signal, to }) => {
+    console.log(`📞 Call answered by ${socket.userId} to ${to}`);
+    
+    socket.to(`user_${to}`).emit('callAccepted', signal);
+    console.log(`📞 Call accepted signal sent to user ${to}`);
+  });
+
+  socket.on('endCall', ({ to }) => {
+    console.log(`📞 Call ended by ${socket.userId} with ${to}`);
+    
+    socket.to(`user_${to}`).emit('callEnded');
+    console.log(`📞 Call ended signal sent to user ${to}`);
   });
 
   // Handle disconnection

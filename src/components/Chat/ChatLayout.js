@@ -33,17 +33,10 @@ const ChatLayout = () => {
         {/* Chat Window */}
         <Col  xs={12}  md={8}  lg={9}  className={`chat-col ${!showSidebar || selectedUser ? 'd-block' : 'd-none d-md-block'}`}>
           <Card className="h-100 rounded-0">
-            {/* Mobile back button */}
-            {selectedUser && (
-              <div className="d-md-none">
-                <button className="btn btn-link text-success p-2" onClick={handleBackToSidebar}>
-                  <i className="fas fa-arrow-left me-2"></i>
-                  Back to chats
-                </button>
-              </div>
-            )}
-            
-            <ChatWindow selectedUser={selectedUser} />
+            <ChatWindow 
+              selectedUser={selectedUser} 
+              onBackToChats={handleBackToSidebar}
+            />
           </Card>
         </Col>
       </Row>

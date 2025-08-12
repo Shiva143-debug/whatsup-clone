@@ -11,7 +11,7 @@ const router = express.Router();
 router.post('/register', [
   body('username').isLength({ min: 3 }).trim().escape(),
   body('phoneNumber').matches(/^\+?[\d\s\-\(\)]+$/).withMessage('Valid phone number is required'),
-  body('email').optional().isEmail().normalizeEmail(),
+  body('email').optional({ checkFalsy: true }).isEmail().normalizeEmail(),
   body('password').isLength({ min: 6 })
 ], async (req, res) => {
   try {
@@ -37,10 +37,10 @@ router.post('/register', [
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
-    // Create user
+    // Create user with default empty profile image
     const result = await pool.query(
       'INSERT INTO users (username, phone_number, email, password_hash, avatar_url) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, phone_number, email, avatar_url',
-      [username, phoneNumber, email || null, passwordHash, `https://i.pravatar.cc/150?u=${phoneNumber}`]
+      [username, phoneNumber, email || null, passwordHash, null]
     );
 
     const user = result.rows[0];

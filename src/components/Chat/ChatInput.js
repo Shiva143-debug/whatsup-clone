@@ -8,6 +8,7 @@ const ChatInput = ({
   onSendMessage, 
   onInputChange, 
   onKeyPress, 
+  onSendFile,
   loading = false 
 }) => {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -46,25 +47,73 @@ const ChatInput = ({
     }
   };
 
-  const handleFileChange = (event, type) => {
+  const convertToBase64 = (file) => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = error => reject(error);
+    });
+  };
+
+  const handleFileChange = async (event, type) => {
     const file = event.target.files[0];
     if (file) {
-      // For now, we'll just show the file name in the message
-      // In a real app, you'd upload the file to a server first
-      const fileName = file.name;
-      const fileMessage = `📎 ${fileName}`;
-      
-      setNewMessage(fileMessage);
-      
-      // Trigger the parent's input change handler
-      const syntheticEvent = {
-        target: { value: fileMessage }
-      };
-      onInputChange(syntheticEvent);
-      
-      // Clear the file input
-      event.target.value = '';
+      try {
+        // Check file size (max 10MB)
+        const maxSize = 10 * 1024 * 1024; // 10MB
+        if (file.size > maxSize) {
+          alert('File size must be less than 10MB');
+          return;
+        }
+
+        // Convert file to base64
+        const base64Data = await convertToBase64(file);
+        
+        // Create file message object with base64 data
+        const fileMessage = {
+          type: 'file',
+          fileType: type,
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type,
+          base64Data: base64Data,
+          file: file // Keep original file for preview
+        };
+
+        // Call parent's file handler if provided
+        if (onSendFile) {
+          await onSendFile(fileMessage);
+        } else {
+          // Fallback: show file name in message input
+          const displayMessage = getFileDisplayMessage(file, type);
+          setNewMessage(displayMessage);
+          
+          const syntheticEvent = {
+            target: { value: displayMessage }
+          };
+          onInputChange(syntheticEvent);
+        }
+        
+        // Clear the file input
+        event.target.value = '';
+      } catch (error) {
+        console.error('File handling error:', error);
+        alert('Failed to process file. Please try again.');
+      }
     }
+  };
+
+  const getFileDisplayMessage = (file, type) => {
+    const icons = {
+      image: '🖼️',
+      video: '🎥',
+      file: '📎'
+    };
+    
+    const icon = icons[type] || '📎';
+    const sizeInMB = (file.size / (1024 * 1024)).toFixed(2);
+    return `${icon} ${file.name} (${sizeInMB} MB)`;
   };
 
   return (
