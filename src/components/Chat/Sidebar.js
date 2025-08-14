@@ -2,13 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { ListGroup, Form, InputGroup, Badge, Spinner, Alert, Button } from 'react-bootstrap';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
-import { contactsAPI } from '../../services/api';
+import { contactsAPI, messagesAPI, usersAPI } from '../../services/api';
 import AddContact from './AddContact';
 import ProfileImageUpload from './ProfileImageUpload';
 import moment from 'moment';
 
 const Sidebar = ({ selectedUser, onUserSelect }) => {
   const [contacts, setContacts] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [allUsers, setAllUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -19,24 +21,90 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
   const { onlineUsers } = useSocket();
 
   useEffect(() => {
-    const fetchContacts = async () => {
+    const fetchData = async () => {
       try {
         setLoading(true);
-        const response = await contactsAPI.getContacts();
-        setContacts(response.data.contacts);
+        
+        // Fetch contacts first
+        const contactsResponse = await contactsAPI.getContacts();
+        const contactsList = contactsResponse.data.contacts || [];
+        setContacts(contactsList);
+        
+        // If no contacts, fetch all users for better UX
+        if (contactsList.length === 0) {
+          try {
+            const usersResponse = await usersAPI.getAllUsers();
+            const usersList = usersResponse.data.users || [];
+            setAllUsers(usersList);
+          } catch (usersError) {
+            console.error('Error fetching users:', usersError);
+            setAllUsers([]);
+          }
+        }
+        
+        // Try to fetch conversations, but don't fail if there are none
+        try {
+          const conversationsResponse = await messagesAPI.getConversations();
+          const conversationsList = conversationsResponse.data.conversations || [];
+          setConversations(conversationsList);
+        } catch (convError) {
+          console.log('No conversations yet:', convError);
+          setConversations([]);
+        }
+        
         setError(null);
       } catch (error) {
         console.error('Error fetching contacts:', error);
-        setError('Failed to load contacts');
+        // Don't show error if it's just empty contacts
+        if (error.response?.status !== 404) {
+          setError('Failed to load contacts');
+        }
+        setContacts([]);
+        setConversations([]);
       } finally {
         setLoading(false);
       }
     };
 
-    fetchContacts();
+    fetchData();
   }, []);
 
-  const filteredContacts = contacts.filter(contact =>
+  // Merge conversations with contacts data
+  const conversationsWithContacts = conversations.map(conv => {
+    const contact = contacts.find(c => c.id === conv.other_user_id) || {
+      id: conv.other_user_id,
+      username: conv.username,
+      phone_number: conv.phone_number,
+      avatar_url: conv.avatar_url,
+      is_online: conv.is_online,
+      last_seen: conv.last_seen
+    };
+    
+    return {
+      ...contact,
+      last_message: conv.last_message,
+      last_message_type: conv.last_message_type,
+      last_message_time: conv.last_message_time,
+      last_message_sender_id: conv.last_message_sender_id,
+      is_forwarded: conv.is_forwarded,
+      reply_to_message_id: conv.reply_to_message_id
+    };
+  });
+
+  // Add contacts that don't have conversations yet
+  const contactsWithoutConversations = contacts.filter(contact => 
+    !conversations.some(conv => conv.other_user_id === contact.id)
+  );
+
+  // If no contacts, use all users; otherwise use contacts
+  const baseUserList = contacts.length > 0 ? contacts : allUsers;
+  const usersWithoutConversations = baseUserList.filter(user => 
+    !conversations.some(conv => conv.other_user_id === user.id)
+  );
+
+  const allContacts = [...conversationsWithContacts, ...usersWithoutConversations];
+
+  const filteredContacts = allContacts.filter(contact =>
     contact.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
     (contact.contact_name && contact.contact_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
     (contact.phone_number && contact.phone_number.includes(searchTerm))
@@ -57,6 +125,50 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
   const formatLastSeen = (lastSeen) => {
     if (!lastSeen) return 'Never';
     return moment(lastSeen).fromNow();
+  };
+
+  const formatLastMessage = (contact) => {
+    if (!contact.last_message) return '';
+    
+    let prefix = '';
+    
+    // Add prefix for forwarded messages
+    if (contact.is_forwarded) {
+      prefix = '📤 ';
+    }
+    
+    // Add prefix for replies
+    if (contact.reply_to_message_id) {
+      prefix = '↩️ ';
+    }
+    
+    // Add prefix for different message types
+    switch (contact.last_message_type) {
+      case 'image':
+        return `${prefix}📷 Photo`;
+      case 'video':
+        return `${prefix}🎥 Video`;
+      case 'file':
+        return `${prefix}📎 File`;
+      default:
+        return `${prefix}${contact.last_message}`;
+    }
+  };
+
+  const formatLastMessageTime = (timestamp) => {
+    if (!timestamp) return '';
+    const messageTime = moment(timestamp);
+    const now = moment();
+    
+    if (messageTime.isSame(now, 'day')) {
+      return messageTime.format('HH:mm');
+    } else if (messageTime.isSame(now.subtract(1, 'day'), 'day')) {
+      return 'Yesterday';
+    } else if (messageTime.isAfter(now.subtract(7, 'days'))) {
+      return messageTime.format('ddd');
+    } else {
+      return messageTime.format('DD/MM/YY');
+    }
   };
 
   const handleImageUpdate = (updatedUser) => {
@@ -158,12 +270,12 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
           <div className="text-center p-4">
             <i className="fas fa-address-book fa-2x text-muted mb-2"></i>
             <p className="text-muted mb-3">
-              {searchTerm ? 'No contacts found' : 'No contacts yet'}
+              {searchTerm ? 'No users found' : contacts.length === 0 ? 'No users available' : 'No contacts yet'}
             </p>
-            {!searchTerm && (
+            {!searchTerm && contacts.length === 0 && (
               <Button variant="success" size="sm" onClick={() => setShowAddContact(true)}>
                 <i className="fas fa-user-plus me-2"></i>
-                Add Your First Contact
+                Add Contact
               </Button>
             )}
           </div>
@@ -208,7 +320,9 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
                           {contact.contact_name || contact.username}
                         </h6>
                         <small className="text-muted">
-                          {isOnline ? (
+                          {contact.last_message_time ? (
+                            formatLastMessageTime(contact.last_message_time)
+                          ) : isOnline ? (
                             <span className="text-success">
                               <i className="fas fa-circle me-1" style={{ fontSize: '8px' }}></i>
                               Online
@@ -218,9 +332,23 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
                           )}
                         </small>
                       </div>
-                      <p className="mb-0 text-muted small text-truncate">
-                        {contact.phone_number}
-                      </p>
+                      <div className="d-flex justify-content-between align-items-center">
+                        <p className="mb-0 text-muted small text-truncate" style={{ maxWidth: '70%' }}>
+                          {contact.last_message ? (
+                            <span className={contact.last_message_sender_id === currentUser?.id ? 'text-muted' : 'fw-bold'}>
+                              {contact.last_message_sender_id === currentUser?.id && '✓ '}
+                              {formatLastMessage(contact)}
+                            </span>
+                          ) : (
+                            contact.phone_number
+                          )}
+                        </p>
+                        {isOnline && (
+                          <span className="text-success">
+                            <i className="fas fa-circle" style={{ fontSize: '8px' }}></i>
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </ListGroup.Item>

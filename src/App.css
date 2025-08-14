@@ -512,3 +512,206 @@ body {
   }
 }
 
+/* Message Actions Styles */
+.message-bubble:hover .message-actions .dropdown-toggle {
+  opacity: 1 !important;
+}
+
+.message-actions .dropdown-toggle {
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  transition: opacity 0.2s ease;
+}
+
+.message-actions .dropdown-toggle:hover {
+  background: rgba(0, 0, 0, 0.1) !important;
+  border-radius: 50%;
+}
+
+.message-actions .dropdown-menu {
+  border: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  padding: 0.5rem 0;
+  min-width: 150px;
+}
+
+.message-actions .dropdown-item {
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  transition: background-color 0.2s ease;
+}
+
+.message-actions .dropdown-item:hover {
+  background-color: #f8f9fa;
+}
+
+.message-actions .dropdown-item i {
+  width: 16px;
+  text-align: center;
+}
+
+/* Reply Preview Styles */
+.reply-preview {
+  border-left: 3px solid #007bff;
+  background-color: rgba(0, 123, 255, 0.1);
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 4px;
+}
+
+.reply-preview-container {
+  border-left: 3px solid #007bff;
+  background-color: rgba(0, 123, 255, 0.05);
+}
+
+.reply-preview-container .btn-link {
+  color: #6c757d;
+  text-decoration: none;
+}
+
+.reply-preview-container .btn-link:hover {
+  color: #495057;
+  background-color: rgba(0, 0, 0, 0.05);
+  border-radius: 50%;
+}
+
+/* Forwarded Message Styles */
+.forwarded-label {
+  font-style: italic;
+  font-size: 0.85rem;
+}
+
+.forwarded-label i {
+  font-size: 0.8rem;
+}
+
+/* Edit Message Modal Styles */
+.modal-content {
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+}
+
+.modal-header {
+  border-bottom: 1px solid #dee2e6;
+  border-radius: 12px 12px 0 0;
+}
+
+.modal-footer {
+  border-top: 1px solid #dee2e6;
+  border-radius: 0 0 12px 12px;
+}
+
+/* Forward Modal Styles */
+.forward-contact-item {
+  transition: background-color 0.2s ease;
+  cursor: pointer;
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+
+.forward-contact-item:hover {
+  background-color: #f8f9fa;
+}
+
+.forward-contact-item.active {
+  background-color: #007bff;
+  color: white;
+}
+
+.forward-contact-item.active .text-muted {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+
+/* Message Status Indicators */
+.message-edited-indicator {
+  font-size: 0.7rem;
+  opacity: 0.7;
+}
+
+.message-time .fa-pencil-alt {
+  font-size: 0.6rem;
+  opacity: 0.6;
+}
+
+/* Last Message Preview in Sidebar */
+.last-message-preview {
+  font-size: 0.85rem;
+  line-height: 1.2;
+  max-height: 2.4em;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.last-message-time {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* Message Type Icons */
+.message-type-icon {
+  font-size: 0.9rem;
+  margin-right: 4px;
+}
+
+/* Responsive adjustments for message actions */
+@media (max-width: 768px) {
+  .message-actions {
+    position: static !important;
+    margin-top: 4px;
+    text-align: right;
+  }
+  
+  .message-actions .dropdown-toggle {
+    opacity: 1 !important;
+    font-size: 0.8rem;
+    padding: 2px 6px;
+  }
+  
+  .reply-preview {
+    margin-bottom: 6px;
+    padding: 6px 10px;
+  }
+  
+  .forwarded-label {
+    font-size: 0.8rem;
+    margin-bottom: 4px;
+  }
+}
+
+/* Animation for new messages */
+.message-bubble-container {
+  animation: slideInMessage 0.3s ease-out;
+}
+
+@keyframes slideInMessage {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Hover effects for message bubbles */
+.message-bubble-container:hover .message-bubble {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+/* Success/Error toast styles */
+.toast-success {
+  background-color: #25d366;
+  color: white;
+}
+
+.toast-error {
+  background-color: #dc3545;
+  color: white;
+}
+

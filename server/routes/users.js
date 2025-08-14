@@ -40,6 +40,32 @@ const upload = multer({
   }
 });
 
+// Get all users (for development - in production this should be contacts only)
+router.get('/all', authenticateToken, async (req, res) => {
+  try {
+    const currentUserId = req.user.id;
+
+    const result = await pool.query(`
+      SELECT 
+        u.id,
+        u.username,
+        u.phone_number,
+        u.email,
+        u.avatar_url,
+        u.is_online,
+        u.last_seen
+      FROM users u
+      WHERE u.id != $1
+      ORDER BY u.username
+    `, [currentUserId]);
+
+    res.json({ users: result.rows });
+  } catch (error) {
+    console.error('Get all users error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // Get user's contacts (only contacts can be seen in chat)
 router.get('/', authenticateToken, async (req, res) => {
   try {

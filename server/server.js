@@ -19,7 +19,7 @@ const server = http.createServer(app);
 const corsOptions = {
   origin: process.env.NODE_ENV === 'production' 
     ? ['https://your-frontend-domain.com'] 
-    : ['http://localhost:3000'],
+    : ['http://localhost:3001'],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
@@ -168,14 +168,16 @@ io.on('connection', async (socket) => {
 
       // Update conversation
       await pool.query(`
-        INSERT INTO conversations (user1_id, user2_id, last_message_id, updated_at)
+        INSERT INTO conversations (user1_id, user2_id, last_message_id, last_message_preview, last_message_type, updated_at)
         VALUES 
-          (LEAST($1, $2), GREATEST($1, $2), $3, CURRENT_TIMESTAMP)
+          (LEAST($1, $2), GREATEST($1, $2), $3, $4, $5, CURRENT_TIMESTAMP)
         ON CONFLICT (user1_id, user2_id)
         DO UPDATE SET 
           last_message_id = $3,
+          last_message_preview = $4,
+          last_message_type = $5,
           updated_at = CURRENT_TIMESTAMP
-      `, [socket.userId, receiverId, message.id]);
+      `, [socket.userId, receiverId, message.id, messageText.trim().substring(0, 100), messageType]);
 
       // Send message to sender
       socket.emit('message_sent', messageWithSender);
@@ -225,6 +227,312 @@ io.on('connection', async (socket) => {
       });
     } catch (error) {
       console.error('Error marking messages as read:', error);
+    }
+  });
+
+  // Handle message editing
+  socket.on('edit_message', async (data) => {
+    try {
+      const { messageId, newText } = data;
+      
+      // Validate input
+      if (!messageId || !newText || newText.trim().length === 0) {
+        socket.emit('error', { message: 'Invalid edit data' });
+        return;
+      }
+
+      // Check if message belongs to user
+      const messageCheck = await pool.query(
+        'SELECT id, sender_id, receiver_id FROM messages WHERE id = $1 AND sender_id = $2 AND is_deleted = false',
+        [messageId, socket.userId]
+      );
+
+      if (messageCheck.rows.length === 0) {
+        socket.emit('error', { message: 'Message not found or unauthorized' });
+        return;
+      }
+
+      const message = messageCheck.rows[0];
+
+      // Update message
+      const result = await pool.query(`
+        UPDATE messages 
+        SET message_text = $1, is_edited = true, edited_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $2 AND sender_id = $3
+        RETURNING id, sender_id, receiver_id, message_text, message_type, is_edited, edited_at, created_at
+      `, [newText.trim(), messageId, socket.userId]);
+
+      const updatedMessage = result.rows[0];
+
+      // Get sender info
+      const senderInfo = await pool.query(
+        'SELECT username, avatar_url FROM users WHERE id = $1',
+        [socket.userId]
+      );
+
+      const messageWithSender = {
+        ...updatedMessage,
+        sender_username: senderInfo.rows[0].username,
+        sender_avatar: senderInfo.rows[0].avatar_url
+      };
+
+      // Send updated message to both users
+      socket.emit('message_edited', messageWithSender);
+      socket.to(`user_${message.receiver_id}`).emit('message_edited', messageWithSender);
+
+      console.log(`Message ${messageId} edited by ${socket.username}`);
+    } catch (error) {
+      console.error('Error editing message:', error);
+      socket.emit('error', { message: 'Failed to edit message' });
+    }
+  });
+
+  // Handle message deletion
+  socket.on('delete_message', async (data) => {
+    try {
+      const { messageId } = data;
+      
+      // Validate input
+      if (!messageId) {
+        socket.emit('error', { message: 'Invalid message ID' });
+        return;
+      }
+
+      // Check if message belongs to user
+      const messageCheck = await pool.query(
+        'SELECT id, sender_id, receiver_id FROM messages WHERE id = $1 AND sender_id = $2 AND is_deleted = false',
+        [messageId, socket.userId]
+      );
+
+      if (messageCheck.rows.length === 0) {
+        socket.emit('error', { message: 'Message not found or unauthorized' });
+        return;
+      }
+
+      const message = messageCheck.rows[0];
+
+      // Soft delete message
+      await pool.query(`
+        UPDATE messages 
+        SET is_deleted = true, deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1 AND sender_id = $2
+      `, [messageId, socket.userId]);
+
+      // Send deletion notification to both users
+      socket.emit('message_deleted', { messageId: parseInt(messageId) });
+      socket.to(`user_${message.receiver_id}`).emit('message_deleted', { messageId: parseInt(messageId) });
+
+      console.log(`Message ${messageId} deleted by ${socket.username}`);
+    } catch (error) {
+      console.error('Error deleting message:', error);
+      socket.emit('error', { message: 'Failed to delete message' });
+    }
+  });
+
+  // Handle reply to message
+  socket.on('reply_message', async (data) => {
+    try {
+      const { receiverId, messageText, replyToMessageId, fileData } = data;
+      
+      // Validate input
+      if (!receiverId || !messageText || messageText.trim().length === 0 || !replyToMessageId) {
+        socket.emit('error', { message: 'Invalid reply data' });
+        return;
+      }
+
+      // Check if receiver exists
+      const receiverCheck = await pool.query('SELECT id FROM users WHERE id = $1', [receiverId]);
+      if (receiverCheck.rows.length === 0) {
+        socket.emit('error', { message: 'Receiver not found' });
+        return;
+      }
+
+      // Get original message for reply context
+      const originalMessage = await pool.query(`
+        SELECT m.message_text, m.message_type, u.username as sender_username
+        FROM messages m
+        JOIN users u ON m.sender_id = u.id
+        WHERE m.id = $1 AND m.is_deleted = false
+      `, [replyToMessageId]);
+
+      if (originalMessage.rows.length === 0) {
+        socket.emit('error', { message: 'Original message not found' });
+        return;
+      }
+
+      const originalMsg = originalMessage.rows[0];
+
+      // Determine message type and prepare file data
+      let messageType = 'text';
+      let fileDataToStore = null;
+
+      if (fileData) {
+        messageType = fileData.fileType || 'file';
+        fileDataToStore = {
+          fileName: fileData.fileName,
+          fileSize: fileData.fileSize,
+          mimeType: fileData.mimeType,
+          base64Data: fileData.base64Data
+        };
+      }
+
+      // Insert reply message
+      const result = await pool.query(`
+        INSERT INTO messages (
+          sender_id, receiver_id, message_text, message_type, file_data,
+          reply_to_message_id, reply_to_text, reply_to_sender_name
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING id, sender_id, receiver_id, message_text, message_type, file_data, 
+                  reply_to_message_id, reply_to_text, reply_to_sender_name, 
+                  is_read, created_at
+      `, [
+        socket.userId, receiverId, messageText.trim(), messageType, 
+        fileDataToStore ? JSON.stringify(fileDataToStore) : null,
+        replyToMessageId, originalMsg.message_text, originalMsg.sender_username
+      ]);
+
+      const message = result.rows[0];
+
+      // Parse file_data if it exists
+      if (message.file_data) {
+        message.file_data = JSON.parse(message.file_data);
+      }
+
+      // Get sender info
+      const senderInfo = await pool.query(
+        'SELECT username, avatar_url FROM users WHERE id = $1',
+        [socket.userId]
+      );
+
+      const messageWithSender = {
+        ...message,
+        sender_username: senderInfo.rows[0].username,
+        sender_avatar: senderInfo.rows[0].avatar_url
+      };
+
+      // Update conversation
+      await pool.query(`
+        INSERT INTO conversations (user1_id, user2_id, last_message_id, last_message_preview, last_message_type, updated_at)
+        VALUES 
+          (LEAST($1, $2), GREATEST($1, $2), $3, $4, $5, CURRENT_TIMESTAMP)
+        ON CONFLICT (user1_id, user2_id)
+        DO UPDATE SET 
+          last_message_id = $3,
+          last_message_preview = $4,
+          last_message_type = $5,
+          updated_at = CURRENT_TIMESTAMP
+      `, [socket.userId, receiverId, message.id, messageText.trim().substring(0, 100), messageType]);
+
+      // Send message to sender
+      socket.emit('message_sent', messageWithSender);
+
+      // Send message to receiver if they're online
+      socket.to(`user_${receiverId}`).emit('new_message', messageWithSender);
+
+      console.log(`Reply message sent from ${socket.username} to user ${receiverId}`);
+    } catch (error) {
+      console.error('Error sending reply:', error);
+      socket.emit('error', { message: 'Failed to send reply' });
+    }
+  });
+
+  // Handle forward message
+  socket.on('forward_message', async (data) => {
+    try {
+      const { receiverIds, messageId } = data;
+      
+      // Validate input
+      if (!receiverIds || !Array.isArray(receiverIds) || receiverIds.length === 0 || !messageId) {
+        socket.emit('error', { message: 'Invalid forward data' });
+        return;
+      }
+
+      // Get original message
+      const originalMessage = await pool.query(`
+        SELECT m.*, u.username as original_sender_username
+        FROM messages m
+        JOIN users u ON m.sender_id = u.id
+        WHERE m.id = $1 AND m.is_deleted = false
+      `, [messageId]);
+
+      if (originalMessage.rows.length === 0) {
+        socket.emit('error', { message: 'Original message not found' });
+        return;
+      }
+
+      const originalMsg = originalMessage.rows[0];
+      const forwardedMessages = [];
+
+      // Forward to each receiver
+      for (const receiverId of receiverIds) {
+        // Check if receiver exists
+        const receiverCheck = await pool.query('SELECT id FROM users WHERE id = $1', [receiverId]);
+        if (receiverCheck.rows.length === 0) {
+          continue; // Skip invalid receivers
+        }
+
+        // Insert forwarded message
+        const result = await pool.query(`
+          INSERT INTO messages (
+            sender_id, receiver_id, message_text, message_type, file_data,
+            is_forwarded, forwarded_from_user_id, original_message_id
+          )
+          VALUES ($1, $2, $3, $4, $5, true, $6, $7)
+          RETURNING id, sender_id, receiver_id, message_text, message_type, file_data,
+                    is_forwarded, forwarded_from_user_id, original_message_id,
+                    is_read, created_at
+        `, [
+          socket.userId, receiverId, originalMsg.message_text, originalMsg.message_type,
+          originalMsg.file_data, originalMsg.sender_id, messageId
+        ]);
+
+        const forwardedMessage = result.rows[0];
+
+        // Parse file_data if it exists
+        if (forwardedMessage.file_data) {
+          forwardedMessage.file_data = JSON.parse(forwardedMessage.file_data);
+        }
+
+        // Get sender info
+        const senderInfo = await pool.query(
+          'SELECT username, avatar_url FROM users WHERE id = $1',
+          [socket.userId]
+        );
+
+        const messageWithSender = {
+          ...forwardedMessage,
+          sender_username: senderInfo.rows[0].username,
+          sender_avatar: senderInfo.rows[0].avatar_url,
+          forwarded_from_username: originalMsg.original_sender_username
+        };
+
+        forwardedMessages.push(messageWithSender);
+
+        // Update conversation
+        await pool.query(`
+          INSERT INTO conversations (user1_id, user2_id, last_message_id, last_message_preview, last_message_type, updated_at)
+          VALUES 
+            (LEAST($1, $2), GREATEST($1, $2), $3, $4, $5, CURRENT_TIMESTAMP)
+          ON CONFLICT (user1_id, user2_id)
+          DO UPDATE SET 
+            last_message_id = $3,
+            last_message_preview = $4,
+            last_message_type = $5,
+            updated_at = CURRENT_TIMESTAMP
+        `, [socket.userId, receiverId, forwardedMessage.id, originalMsg.message_text.substring(0, 100), originalMsg.message_type]);
+
+        // Send message to receiver if they're online
+        socket.to(`user_${receiverId}`).emit('new_message', messageWithSender);
+      }
+
+      // Send confirmation to sender
+      socket.emit('messages_forwarded', { messages: forwardedMessages });
+
+      console.log(`Message ${messageId} forwarded by ${socket.username} to ${receiverIds.length} users`);
+    } catch (error) {
+      console.error('Error forwarding message:', error);
+      socket.emit('error', { message: 'Failed to forward message' });
     }
   });
 

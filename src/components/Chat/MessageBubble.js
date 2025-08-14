@@ -1,7 +1,25 @@
-import React from 'react';
+import React, { useState } from 'react';
 import moment from 'moment';
+import { Dropdown, Modal, Button, Form, ListGroup } from 'react-bootstrap';
 
-const MessageBubble = ({ message, isOwn, showAvatar, senderData, currentUser, searchQuery, highlightSearchText }) => {
+const MessageBubble = ({ 
+  message, 
+  isOwn, 
+  showAvatar, 
+  senderData, 
+  currentUser, 
+  searchQuery, 
+  highlightSearchText,
+  onEditMessage,
+  onDeleteMessage,
+  onReplyMessage,
+  onForwardMessage,
+  contacts = []
+}) => {
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showForwardModal, setShowForwardModal] = useState(false);
+  const [editText, setEditText] = useState(message.message_text || '');
+  const [selectedContacts, setSelectedContacts] = useState([]);
   const formatTime = (timestamp) => {
     return moment(timestamp).format('HH:mm');
   };
@@ -131,6 +149,78 @@ const MessageBubble = ({ message, isOwn, showAvatar, senderData, currentUser, se
         </span>
       );
     }
+  };
+
+  const handleEdit = () => {
+    setEditText(message.message_text || '');
+    setShowEditModal(true);
+  };
+
+  const handleSaveEdit = () => {
+    if (editText.trim() && onEditMessage) {
+      onEditMessage(message.id, editText.trim());
+      setShowEditModal(false);
+    }
+  };
+
+  const handleDelete = () => {
+    if (onDeleteMessage && window.confirm('Are you sure you want to delete this message?')) {
+      onDeleteMessage(message.id);
+    }
+  };
+
+  const handleReply = () => {
+    if (onReplyMessage) {
+      onReplyMessage(message);
+    }
+  };
+
+  const handleForward = () => {
+    setSelectedContacts([]);
+    setShowForwardModal(true);
+  };
+
+  const handleSendForward = () => {
+    if (selectedContacts.length > 0 && onForwardMessage) {
+      onForwardMessage(message.id, selectedContacts);
+      setShowForwardModal(false);
+      setSelectedContacts([]);
+    }
+  };
+
+  const toggleContactSelection = (contactId) => {
+    setSelectedContacts(prev => 
+      prev.includes(contactId) 
+        ? prev.filter(id => id !== contactId)
+        : [...prev, contactId]
+    );
+  };
+
+  const renderReplyPreview = () => {
+    if (!message.reply_to_message_id) return null;
+
+    return (
+      <div className="reply-preview bg-light p-2 rounded mb-2 border-start border-primary border-3">
+        <div className="d-flex align-items-center mb-1">
+          <i className="fas fa-reply text-primary me-2"></i>
+          <small className="text-muted fw-bold">{message.reply_to_sender_name}</small>
+        </div>
+        <div className="text-muted small" style={{ maxHeight: '60px', overflow: 'hidden' }}>
+          {message.reply_to_text}
+        </div>
+      </div>
+    );
+  };
+
+  const renderForwardedLabel = () => {
+    if (!message.is_forwarded) return null;
+
+    return (
+      <div className="forwarded-label d-flex align-items-center mb-2 text-muted">
+        <i className="fas fa-share text-info me-2"></i>
+        <small>Forwarded</small>
+      </div>
+    );
   };
 
   const renderMessageContent = (message) => {
@@ -263,13 +353,45 @@ const MessageBubble = ({ message, isOwn, showAvatar, senderData, currentUser, se
         </div>
       )}
       
-      <div className={`message-bubble ${isOwn ? 'own-message' : 'other-message'}`}>
+      <div className={`message-bubble ${isOwn ? 'own-message' : 'other-message'} position-relative`}>
+        {/* Message Actions Dropdown */}
+        <Dropdown className="message-actions position-absolute" style={{ top: '5px', right: isOwn ? '5px' : 'auto', left: !isOwn ? '5px' : 'auto', zIndex: 10 }}>
+          <Dropdown.Toggle 
+            variant="link" 
+            size="sm" 
+            className="p-0 border-0 text-muted opacity-50"
+            style={{ fontSize: '12px' }}
+          >
+            <i className="fas fa-ellipsis-v"></i>
+          </Dropdown.Toggle>
+
+          <Dropdown.Menu>
+            <Dropdown.Item onClick={handleReply}>
+              <i className="fas fa-reply me-2"></i>Reply
+            </Dropdown.Item>
+            <Dropdown.Item onClick={handleForward}>
+              <i className="fas fa-share me-2"></i>Forward
+            </Dropdown.Item>
+            {isOwn && (
+              <>
+                <Dropdown.Divider />
+                <Dropdown.Item onClick={handleEdit}>
+                  <i className="fas fa-edit me-2"></i>Edit
+                </Dropdown.Item>
+                <Dropdown.Item onClick={handleDelete} className="text-danger">
+                  <i className="fas fa-trash me-2"></i>Delete
+                </Dropdown.Item>
+              </>
+            )}
+          </Dropdown.Menu>
+        </Dropdown>
+
         <div className={`message-content p-2 ${isOwn ? 'own-message' : 'other-message'}`} style={{ minWidth: '200px', width:"100%", maxWidth: '70vw', wordWrap: 'break-word', whiteSpace: 'pre-wrap'}}>
-          {/* {!isOwn && showAvatar && (
-            <div className="message-sender fw-bold text-success mb-1" style={{ fontSize: '0.8rem' }}>
-              {senderData?.contact_name || senderData?.username || message.sender_username}
-            </div>
-          )} */}
+          {/* Forwarded Label */}
+          {renderForwardedLabel()}
+          
+          {/* Reply Preview */}
+          {renderReplyPreview()}
           
           <div className="message-text">
             {renderMessageContent(message)}
@@ -277,6 +399,11 @@ const MessageBubble = ({ message, isOwn, showAvatar, senderData, currentUser, se
           
           <div className={`message-time text-end mt-1 ${isOwn ? 'text-black-50' : 'text-muted'}`} style={{ fontSize: '0.7rem' }}>
             {formatTime(message.created_at)}
+            {message.is_edited && (
+              <span className="ms-1 text-muted">
+                <i className="fas fa-pencil-alt" title="Edited"></i>
+              </span>
+            )}
             {isOwn && (
               <span className="ms-1">
                 {message.is_read ? (
@@ -289,6 +416,109 @@ const MessageBubble = ({ message, isOwn, showAvatar, senderData, currentUser, se
           </div>
         </div>
       </div>
+
+      {/* Edit Message Modal */}
+      <Modal show={showEditModal} onHide={() => setShowEditModal(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Edit Message</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Form.Group>
+            <Form.Control
+              as="textarea"
+              rows={3}
+              value={editText}
+              onChange={(e) => setEditText(e.target.value)}
+              placeholder="Edit your message..."
+              autoFocus
+            />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowEditModal(false)}>
+            Cancel
+          </Button>
+          <Button 
+            variant="primary" 
+            onClick={handleSaveEdit}
+            disabled={!editText.trim()}
+          >
+            Save Changes
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Forward Message Modal */}
+      <Modal show={showForwardModal} onHide={() => setShowForwardModal(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Forward Message</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <div className="mb-3">
+            <strong>Select contacts to forward to:</strong>
+          </div>
+          <ListGroup style={{ maxHeight: '300px', overflowY: 'auto' }}>
+            {contacts.map((contact) => (
+              <ListGroup.Item
+                key={contact.id}
+                action
+                onClick={() => toggleContactSelection(contact.id)}
+                className={selectedContacts.includes(contact.id) ? 'active' : ''}
+              >
+                <div className="d-flex align-items-center">
+                  <div className="me-3">
+                    {contact.avatar_url ? (
+                      <img 
+                        src={contact.avatar_url.startsWith('/uploads') 
+                          ? `http://localhost:5001${contact.avatar_url}`
+                          : contact.avatar_url
+                        } 
+                        alt={contact.username} 
+                        className="rounded-circle" 
+                        width="40" 
+                        height="40"
+                        style={{ objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div 
+                        className="default-profile-image rounded-circle"
+                        style={{ width: '40px', height: '40px', fontSize: '16px' }}
+                      >
+                        <i className="fas fa-user"></i>
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="fw-bold">{contact.contact_name || contact.username}</div>
+                    <small className="text-muted">{contact.phone_number}</small>
+                  </div>
+                  {selectedContacts.includes(contact.id) && (
+                    <i className="fas fa-check text-success ms-auto"></i>
+                  )}
+                </div>
+              </ListGroup.Item>
+            ))}
+          </ListGroup>
+          {contacts.length === 0 && (
+            <div className="text-center text-muted py-3">
+              <i className="fas fa-address-book fa-2x mb-2"></i>
+              <p>No contacts available</p>
+            </div>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setShowForwardModal(false)}>
+            Cancel
+          </Button>
+          <Button 
+            variant="primary" 
+            onClick={handleSendForward}
+            disabled={selectedContacts.length === 0}
+          >
+            Forward to {selectedContacts.length} contact{selectedContacts.length !== 1 ? 's' : ''}
+          </Button>
+        </Modal.Footer>
+      </Modal>
 
       {/* Profile Image for own messages (right side) - only on mobile */}
       {isOwn && (

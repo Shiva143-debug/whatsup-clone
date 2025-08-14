@@ -9,7 +9,10 @@ const ChatInput = ({
   onInputChange, 
   onKeyPress, 
   onSendFile,
-  loading = false 
+  loading = false,
+  replyingTo = null,
+  onCancelReply = null,
+  onSendReply = null
 }) => {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showFileModal, setShowFileModal] = useState(false);
@@ -116,9 +119,46 @@ const ChatInput = ({
     return `${icon} ${file.name} (${sizeInMB} MB)`;
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (replyingTo && onSendReply) {
+      onSendReply(newMessage);
+    } else {
+      onSendMessage(e);
+    }
+  };
+
   return (
     <>
-      <Form onSubmit={onSendMessage}>
+      {/* Reply Preview */}
+      {replyingTo && (
+        <div className="reply-preview-container bg-light border-top p-2 mb-2">
+          <div className="d-flex align-items-start justify-content-between">
+            <div className="flex-grow-1">
+              <div className="d-flex align-items-center mb-1">
+                <i className="fas fa-reply text-primary me-2"></i>
+                <small className="text-muted fw-bold">
+                  Replying to {replyingTo.sender_username}
+                </small>
+              </div>
+              <div className="text-muted small" style={{ maxHeight: '40px', overflow: 'hidden' }}>
+                {replyingTo.message_text}
+              </div>
+            </div>
+            <Button
+              variant="link"
+              size="sm"
+              onClick={onCancelReply}
+              className="p-1 text-muted"
+              title="Cancel reply"
+            >
+              <i className="fas fa-times"></i>
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Form onSubmit={handleSubmit}>
         <div className="d-flex align-items-end gap-2">
           {/* Emoji Button */}
           <div className="position-relative">

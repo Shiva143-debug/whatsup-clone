@@ -46,7 +46,8 @@ export const authAPI = {
 
 // Users API
 export const usersAPI = {
-  getAllUsers: () => api.get('/users'),
+  getAllUsers: () => api.get('/users/all'),
+  getContacts: () => api.get('/users'),
   getUserById: (id) => api.get(`/users/${id}`),
   updateAvatar: (formData) => {
     return api.post('/users/update-avatar', formData, {
@@ -63,6 +64,12 @@ export const messagesAPI = {
   getMessages: (userId) => api.get(`/messages/${userId}`),
   sendMessage: (receiverId, messageText) => api.post('/messages', { receiverId, messageText }),
   getConversations: () => api.get('/messages'),
+  editMessage: (messageId, messageText) => api.put(`/messages/${messageId}`, { messageText }),
+  deleteMessage: (messageId) => api.delete(`/messages/${messageId}`),
+  replyMessage: (receiverId, messageText, replyToMessageId, fileData = null) => 
+    api.post('/messages/reply', { receiverId, messageText, replyToMessageId, fileData }),
+  forwardMessage: (messageId, receiverIds) => 
+    api.post('/messages/forward', { messageId, receiverIds }),
 };
 
 // Contacts API

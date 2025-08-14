@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Card, Form, Button, Spinner, Alert } from 'react-bootstrap';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
-import { messagesAPI } from '../../services/api';
+import { messagesAPI, contactsAPI } from '../../services/api';
 import MessageBubble from './MessageBubble';
 import ChatInput from './ChatInput';
 import VideoCall from '../Call/VideoCall';
@@ -23,6 +23,8 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [currentSearchIndex, setCurrentSearchIndex] = useState(-1);
+  const [contacts, setContacts] = useState([]);
+  const [replyingTo, setReplyingTo] = useState(null);
   
   const messagesEndRef = useRef(null);
   const { user: currentUser } = useAuth();
@@ -36,6 +38,20 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
       markMessagesAsRead(selectedUser.id);
     }
   }, [selectedUser, markMessagesAsRead]);
+
+  // Load contacts for forwarding
+  useEffect(() => {
+    const loadContacts = async () => {
+      try {
+        const response = await contactsAPI.getContacts();
+        setContacts(response.data.contacts);
+      } catch (error) {
+        console.error('Error loading contacts:', error);
+      }
+    };
+
+    loadContacts();
+  }, []);
 
   // Socket event listeners
   useEffect(() => {
@@ -84,12 +100,33 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
       }
     };
 
+    const handleMessageEdited = (editedMessage) => {
+      setMessages(prev => prev.map(msg => 
+        msg.id === editedMessage.id ? editedMessage : msg
+      ));
+    };
+
+    const handleMessageDeleted = ({ messageId }) => {
+      setMessages(prev => prev.filter(msg => msg.id !== messageId));
+    };
+
+    const handleMessagesForwarded = ({ messages: forwardedMessages }) => {
+      // Show success notification
+      console.log(`Message forwarded to ${forwardedMessages.length} contacts`);
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('message_sent', handleMessageSent);
+    socket.on('message_edited', handleMessageEdited);
+    socket.on('message_deleted', handleMessageDeleted);
+    socket.on('messages_forwarded', handleMessagesForwarded);
 
     return () => {
       socket.off('new_message', handleNewMessage);
       socket.off('message_sent', handleMessageSent);
+      socket.off('message_edited', handleMessageEdited);
+      socket.off('message_deleted', handleMessageDeleted);
+      socket.off('messages_forwarded', handleMessagesForwarded);
     };
   }, [socket, selectedUser, currentUser, markMessagesAsRead]);
 
@@ -343,6 +380,52 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
         messageElement.classList.remove('message-highlight');
       }, 2000);
     }
+  };
+
+  // Message action handlers
+  const handleEditMessage = (messageId, newText) => {
+    if (socket) {
+      socket.emit('edit_message', { messageId, newText });
+    }
+  };
+
+  const handleDeleteMessage = (messageId) => {
+    if (socket) {
+      socket.emit('delete_message', { messageId });
+    }
+  };
+
+  const handleReplyMessage = (message) => {
+    setReplyingTo(message);
+    // Focus on input (will be handled by ChatInput component)
+  };
+
+  const handleForwardMessage = (messageId, receiverIds) => {
+    if (socket) {
+      socket.emit('forward_message', { messageId, receiverIds });
+    }
+  };
+
+  const handleSendReply = async (messageText, fileData = null) => {
+    if (!replyingTo || !selectedUser) return;
+
+    try {
+      if (socket) {
+        socket.emit('reply_message', {
+          receiverId: selectedUser.id,
+          messageText,
+          replyToMessageId: replyingTo.id,
+          fileData
+        });
+      }
+      setReplyingTo(null);
+    } catch (error) {
+      console.error('Failed to send reply:', error);
+    }
+  };
+
+  const cancelReply = () => {
+    setReplyingTo(null);
   };
 
   const highlightSearchText = (text, query) => {
@@ -637,6 +720,11 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
                   currentUser={currentUser}
                   searchQuery={searchQuery}
                   highlightSearchText={highlightSearchText}
+                  onEditMessage={handleEditMessage}
+                  onDeleteMessage={handleDeleteMessage}
+                  onReplyMessage={handleReplyMessage}
+                  onForwardMessage={handleForwardMessage}
+                  contacts={contacts}
                 />
               ))}
             </div>
@@ -670,6 +758,9 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
           onKeyPress={handleKeyPress}
           onSendFile={handleSendFile}
           loading={loading}
+          replyingTo={replyingTo}
+          onCancelReply={cancelReply}
+          onSendReply={handleSendReply}
         />
       </Card.Footer>
 
