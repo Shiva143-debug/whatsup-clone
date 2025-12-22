@@ -208,4 +208,43 @@ router.delete('/remove-avatar', authenticateToken, async (req, res) => {
   }
 });
 
+// Update user profile details (username, email)
+router.put('/profile', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { username, email } = req.body;
+
+    // Basic validations
+    if (!username || username.trim().length < 3) {
+      return res.status(400).json({ error: 'Invalid data', errors: [{ msg: 'Username must be at least 3 characters', param: 'username' }] });
+    }
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ error: 'Invalid data', errors: [{ msg: 'Email is invalid', param: 'email' }] });
+    }
+
+    // Check uniqueness for username if changed
+    const current = await pool.query('SELECT username FROM users WHERE id = $1', [userId]);
+    if (current.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    if (username !== current.rows[0].username) {
+      const exists = await pool.query('SELECT id FROM users WHERE username = $1 AND id <> $2', [username, userId]);
+      if (exists.rows.length > 0) {
+        return res.status(400).json({ error: 'Username already taken', errors: [{ msg: 'This username is already taken', param: 'username' }] });
+      }
+    }
+
+    const result = await pool.query(
+      'UPDATE users SET username = $1, email = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING id, username, phone_number, email, avatar_url, is_online, last_seen, chat_wallpaper_url',
+      [username.trim(), email || null, userId]
+    );
+
+    res.json({ message: 'Profile updated', user: result.rows[0] });
+  } catch (error) {
+    console.error('Update profile error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 module.exports = router;

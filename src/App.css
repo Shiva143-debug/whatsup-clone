@@ -74,7 +74,7 @@ body {
 
 .user-item.selected,
 .user-item.active {
-  background-color: #e3f2fd !important;
+  background-color: whitesmoke !important;
   border-left: 4px solid #25d366 !important;
   color:black !important;
 }
@@ -85,8 +85,9 @@ body {
 }
 
 .chat-header {
-  background: linear-gradient(135deg, #25d366 0%, #128c7e 100%) !important;
+  background: linear-gradient(135deg, #f6faf7 0%, #f9fafa 100%) !important;
   border-bottom: 1px solid #e9ecef;
+  color: black !important;
 }
 
 .chat-messages {
@@ -676,12 +677,74 @@ body {
     margin-bottom: 6px;
     padding: 6px 10px;
   }
+}
+
+/* Enhanced Reply Message Styles */
+.reply-preview {
+  border-radius: 8px;
+  position: relative;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-left-width: 4px !important;
+  border-left-style: solid !important;
+}
+
+.reply-preview:hover {
+  opacity: 0.9;
+  transform: translateX(2px);
+}
+
+.message-bubble.has-reply {
+  overflow: visible;
+}
+
+.message-bubble.has-reply .message-content {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.message-bubble.has-reply .reply-preview {
+  margin: -2px -2px 4px -2px;
+  border-radius: 8px 8px 0 0;
+}
+
+/* Reply animation */
+@keyframes replyHighlight {
+  0% { background-color: rgba(0, 123, 255, 0.2); }
+  100% { background-color: transparent; }
+}
+
+.reply-preview.highlight {
+  animation: replyHighlight 1s ease-out;
+}
+
+/* Message highlight animation */
+@keyframes messageHighlight {
+  0% { 
+    background-color: rgba(255, 193, 7, 0.3);
+    transform: scale(1.02);
+  }
+  50% { 
+    background-color: rgba(255, 193, 7, 0.5);
+  }
+  100% { 
+    background-color: transparent;
+    transform: scale(1);
+  }
+}
+
+.message-highlight {
+  animation: messageHighlight 2s ease-out;
+  border: 2px solid rgba(255, 193, 7, 0.6) !important;
+  border-radius: 20px !important;
+}
   
   .forwarded-label {
     font-size: 0.8rem;
     margin-bottom: 4px;
   }
-}
+
 
 /* Animation for new messages */
 .message-bubble-container {

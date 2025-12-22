@@ -28,6 +28,11 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
   
   const messagesEndRef = useRef(null);
   const { user: currentUser } = useAuth();
+  const wallpaper = currentUser?.chat_wallpaper_url
+    ? (currentUser.chat_wallpaper_url.startsWith('/uploads')
+        ? `http://localhost:5001${currentUser.chat_wallpaper_url}`
+        : currentUser.chat_wallpaper_url)
+    : null;
   const { socket, sendMessage, startTyping, stopTyping, markMessagesAsRead, typingUsers, onlineUsers } = useSocket();
 
   // Load messages when user is selected
@@ -36,8 +41,32 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
       loadMessages();
       // Mark messages as read when opening chat
       markMessagesAsRead(selectedUser.id);
+      // Cache last message for sidebar fallback
+      if (messages && messages.length > 0) {
+        const last = messages[messages.length - 1];
+        window.dispatchEvent(new CustomEvent('cacheLastMessage', {
+          detail: {
+            otherUserId: selectedUser.id,
+            last_message: last.message_text,
+            last_message_type: last.message_type,
+            last_message_time: last.created_at,
+            last_message_sender_id: last.sender_id
+          }
+        }));
+      }
     }
   }, [selectedUser, markMessagesAsRead]);
+
+  // React to external clear-chat event
+  useEffect(() => {
+    const handler = (e) => {
+      if (selectedUser && e.detail?.otherUserId === selectedUser.id) {
+        setMessages([]);
+      }
+    };
+    window.addEventListener('chatCleared', handler);
+    return () => window.removeEventListener('chatCleared', handler);
+  }, [selectedUser]);
 
   // Load contacts for forwarding
   useEffect(() => {
@@ -407,20 +436,49 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
   };
 
   const handleSendReply = async (messageText, fileData = null) => {
-    if (!replyingTo || !selectedUser) return;
+    if (!replyingTo || !selectedUser || !messageText.trim()) return;
+
+    const messageTextTrimmed = messageText.trim();
+    
+    // Create temporary reply message for immediate display
+    const tempReplyMessage = {
+      id: `temp-reply-${Date.now()}`,
+      sender_id: currentUser.id,
+      receiver_id: selectedUser.id,
+      message_text: messageTextTrimmed,
+      message_type: fileData ? fileData.fileType : 'text',
+      reply_to_message_id: replyingTo.id,
+      reply_to_text: replyingTo.message_text,
+      reply_to_sender_name: replyingTo.sender_username,
+      created_at: new Date().toISOString(),
+      sender_username: currentUser.username,
+      sender_avatar: currentUser.avatar_url,
+      isTemp: true
+    };
+
+    // Add temp message to local state
+    setMessages(prev => [...prev, tempReplyMessage]);
 
     try {
       if (socket) {
         socket.emit('reply_message', {
           receiverId: selectedUser.id,
-          messageText,
+          messageText: messageTextTrimmed,
           replyToMessageId: replyingTo.id,
           fileData
         });
       }
+      
+      // Clear the reply state and message input
       setReplyingTo(null);
+      setNewMessage('');
+      
     } catch (error) {
       console.error('Failed to send reply:', error);
+      // Remove temp message on error
+      setMessages(prev => prev.filter(msg => msg.id !== tempReplyMessage.id));
+      // Restore message text and reply state
+      setNewMessage(messageTextTrimmed);
     }
   };
 
@@ -466,7 +524,12 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSendMessage(e);
+      if (replyingTo) {
+        // When replying, send as a reply so the quoted preview is attached
+        handleSendReply(newMessage);
+      } else {
+        handleSendMessage(e);
+      }
     }
   };
 
@@ -511,7 +574,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
   return (
     <div className="chat-window h-100 d-flex flex-column">
       {/* Chat Header */}
-      <Card.Header className="chat-header bg-success text-white p-3">
+      <Card.Header className="chat-header ">
         <div className="d-flex align-items-center">
           {/* Back Button for Mobile */}
           {onBackToChats && (
@@ -570,7 +633,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
           {/* Action Buttons */}
           <div className="d-flex gap-2">
             <Button 
-              variant="outline-light" 
+              variant="outline-dark" 
               size="sm" 
               onClick={toggleSearch}
               title="Search Messages"
@@ -580,7 +643,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
               <i className={`fas ${showSearch ? 'fa-times' : 'fa-search'}`}></i>
             </Button>
             <Button 
-              variant="outline-light" 
+              variant="outline-dark" 
               size="sm" 
               onClick={startAudioCall}
               title="Audio Call (App)"
@@ -590,7 +653,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
               <i className="fas fa-phone"></i>
             </Button>
             <Button 
-              variant="outline-warning" 
+              variant="outline-dark" 
               size="sm" 
               onClick={startRealPhoneCall}
               title="Call Real Phone Number"
@@ -600,7 +663,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
               <i className="fas fa-mobile-alt"></i>
             </Button>
             <Button 
-              variant="outline-light" 
+              variant="outline-dark" 
               size="sm" 
               onClick={startVideoCall}
               title="Video Call"
@@ -680,7 +743,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
       )}
 
       {/* Messages Area */}
-      <div className="chat-messages flex-grow-1 overflow-auto p-3">
+      <div className="chat-messages flex-grow-1 overflow-auto p-3" style={wallpaper ? { backgroundImage: `url(${wallpaper})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' } : {}}>
         {loading ? (
           <div className="text-center p-4">
             <Spinner animation="border" variant="success" />
@@ -749,7 +812,7 @@ const ChatWindow = ({ selectedUser, onBackToChats }) => {
       </div>
 
       {/* Message Input */}
-      <Card.Footer className="chat-input p-3 bg-light">
+      <Card.Footer className="chat-input bg-light">
         <ChatInput
           newMessage={newMessage}
           setNewMessage={setNewMessage}

@@ -39,7 +39,7 @@ router.post('/register', [
 
     // Create user with default empty profile image
     const result = await pool.query(
-      'INSERT INTO users (username, phone_number, email, password_hash, avatar_url) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, phone_number, email, avatar_url',
+      'INSERT INTO users (username, phone_number, email, password_hash, avatar_url) VALUES ($1, $2, $3, $4, $5) RETURNING id, username, phone_number, email, avatar_url, chat_wallpaper_url',
       [username, phoneNumber, email || null, passwordHash, null]
     );
 
@@ -61,7 +61,8 @@ router.post('/register', [
         username: user.username,
         phone_number: user.phone_number,
         email: user.email,
-        avatar_url: user.avatar_url
+        avatar_url: user.avatar_url,
+        chat_wallpaper_url: user.chat_wallpaper_url
       }
     });
   } catch (error) {
@@ -82,21 +83,24 @@ router.post('/login', [
     }
 
     const { phoneNumber, password } = req.body;
+    console.log('Login attempt:', { phoneNumber });
 
     // Find user
     const result = await pool.query(
-      'SELECT id, username, phone_number, email, password_hash, avatar_url FROM users WHERE phone_number = $1',
+      'SELECT id, username, phone_number, email, password_hash, avatar_url, chat_wallpaper_url FROM users WHERE phone_number = $1',
       [phoneNumber]
     );
 
     if (result.rows.length === 0) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
-
+    
+    console.log('Found user:', result.rows);
     const user = result.rows[0];
 
     // Check password
     const isValidPassword = await bcrypt.compare(password, user.password_hash);
+    console.log('Password valid:', isValidPassword);
     if (!isValidPassword) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -119,7 +123,8 @@ router.post('/login', [
         username: user.username,
         phone_number: user.phone_number,
         email: user.email,
-        avatar_url: user.avatar_url
+        avatar_url: user.avatar_url,
+        chat_wallpaper_url: user.chat_wallpaper_url || null
       }
     });
   } catch (error) {
@@ -145,7 +150,7 @@ router.post('/logout', authenticateToken, async (req, res) => {
 router.get('/me', authenticateToken, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, username, phone_number, email, avatar_url, is_online FROM users WHERE id = $1',
+      'SELECT id, username, phone_number, email, avatar_url, is_online, chat_wallpaper_url FROM users WHERE id = $1',
       [req.user.id]
     );
 

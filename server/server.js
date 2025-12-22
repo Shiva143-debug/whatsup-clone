@@ -11,6 +11,7 @@ const userRoutes = require('./routes/users');
 const messageRoutes = require('./routes/messages');
 const contactRoutes = require('./routes/contacts');
 const voiceRoutes = require('./routes/voice');
+const settingsRoutes = require('./routes/settings');
 
 const app = express();
 const server = http.createServer(app);
@@ -19,7 +20,7 @@ const server = http.createServer(app);
 const corsOptions = {
   origin: process.env.NODE_ENV === 'production' 
     ? ['https://your-frontend-domain.com'] 
-    : ['http://localhost:3001'],
+    : ['http://localhost:3002','http://localhost:3001','http://localhost:3000'],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
@@ -45,6 +46,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/contacts', contactRoutes);
 app.use('/api/voice', voiceRoutes);
+app.use('/api/settings', settingsRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -145,7 +147,7 @@ io.on('connection', async (socket) => {
         INSERT INTO messages (sender_id, receiver_id, message_text, message_type, file_data)
         VALUES ($1, $2, $3, $4, $5)
         RETURNING id, sender_id, receiver_id, message_text, message_type, file_data, is_read, created_at
-      `, [socket.userId, receiverId, messageText.trim(), messageType, fileDataToStore ? JSON.stringify(fileDataToStore) : null]);
+      `, [parseInt(socket.userId), parseInt(receiverId), messageText.trim(), messageType, fileDataToStore ? JSON.stringify(fileDataToStore) : null]);
 
       const message = result.rows[0];
 
@@ -177,7 +179,7 @@ io.on('connection', async (socket) => {
           last_message_preview = $4,
           last_message_type = $5,
           updated_at = CURRENT_TIMESTAMP
-      `, [socket.userId, receiverId, message.id, messageText.trim().substring(0, 100), messageType]);
+      `, [parseInt(socket.userId), parseInt(receiverId), message.id, messageText.trim().substring(0, 100), messageType]);
 
       // Send message to sender
       socket.emit('message_sent', messageWithSender);
@@ -387,9 +389,9 @@ io.on('connection', async (socket) => {
                   reply_to_message_id, reply_to_text, reply_to_sender_name, 
                   is_read, created_at
       `, [
-        socket.userId, receiverId, messageText.trim(), messageType, 
+        parseInt(socket.userId), parseInt(receiverId), messageText.trim(), messageType, 
         fileDataToStore ? JSON.stringify(fileDataToStore) : null,
-        replyToMessageId, originalMsg.message_text, originalMsg.sender_username
+        parseInt(replyToMessageId), originalMsg.message_text, originalMsg.sender_username
       ]);
 
       const message = result.rows[0];
@@ -422,7 +424,7 @@ io.on('connection', async (socket) => {
           last_message_preview = $4,
           last_message_type = $5,
           updated_at = CURRENT_TIMESTAMP
-      `, [socket.userId, receiverId, message.id, messageText.trim().substring(0, 100), messageType]);
+      `, [parseInt(socket.userId), parseInt(receiverId), message.id, messageText.trim().substring(0, 100), messageType]);
 
       // Send message to sender
       socket.emit('message_sent', messageWithSender);
@@ -483,8 +485,8 @@ io.on('connection', async (socket) => {
                     is_forwarded, forwarded_from_user_id, original_message_id,
                     is_read, created_at
         `, [
-          socket.userId, receiverId, originalMsg.message_text, originalMsg.message_type,
-          originalMsg.file_data, originalMsg.sender_id, messageId
+          parseInt(socket.userId), parseInt(receiverId), originalMsg.message_text, originalMsg.message_type,
+          originalMsg.file_data, parseInt(originalMsg.sender_id), parseInt(messageId)
         ]);
 
         const forwardedMessage = result.rows[0];
@@ -520,7 +522,7 @@ io.on('connection', async (socket) => {
             last_message_preview = $4,
             last_message_type = $5,
             updated_at = CURRENT_TIMESTAMP
-        `, [socket.userId, receiverId, forwardedMessage.id, originalMsg.message_text.substring(0, 100), originalMsg.message_type]);
+        `, [parseInt(socket.userId), parseInt(receiverId), forwardedMessage.id, originalMsg.message_text.substring(0, 100), originalMsg.message_type]);
 
         // Send message to receiver if they're online
         socket.to(`user_${receiverId}`).emit('new_message', messageWithSender);

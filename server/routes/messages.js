@@ -2,6 +2,7 @@ const express = require('express');
 const { body, validationResult } = require('express-validator');
 const pool = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
+const { encryptMessage, decryptMessage } = require('../utils/encryption');
 
 const router = express.Router();
 
@@ -12,7 +13,7 @@ router.get('/:userId', authenticateToken, async (req, res) => {
     const currentUserId = req.user.id;
 
     const result = await pool.query(`
-      SELECT 
+      SELECT
         m.id,
         m.sender_id,
         m.receiver_id,
@@ -42,8 +43,8 @@ router.get('/:userId', authenticateToken, async (req, res) => {
       LEFT JOIN messages reply_msg ON m.reply_to_message_id = reply_msg.id
       LEFT JOIN users reply_sender ON reply_msg.sender_id = reply_sender.id
       LEFT JOIN users forward_user ON m.forwarded_from_user_id = forward_user.id
-      WHERE 
-        ((m.sender_id = $1 AND m.receiver_id = $2) OR 
+      WHERE
+        ((m.sender_id = $1 AND m.receiver_id = $2) OR
          (m.sender_id = $2 AND m.receiver_id = $1))
         AND m.is_deleted = false
       ORDER BY m.created_at ASC
@@ -55,7 +56,15 @@ router.get('/:userId', authenticateToken, async (req, res) => {
       [userId, currentUserId]
     );
 
-    res.json({ messages: result.rows });
+    // Decrypt messages for the response
+    const decryptedMessages = result.rows.map(message => ({
+      ...message,
+      message_text: decryptMessage(message.message_text, message.sender_id, message.receiver_id),
+      reply_to_text: message.reply_to_text ? decryptMessage(message.reply_to_text, message.sender_id, message.receiver_id) : null,
+      reply_original_text: message.reply_original_text ? decryptMessage(message.reply_original_text, message.sender_id, message.receiver_id) : null
+    }));
+
+    res.json({ messages: decryptedMessages });
   } catch (error) {
     console.error('Get messages error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -92,12 +101,15 @@ router.post('/', [
       return res.status(404).json({ error: 'Receiver not found' });
     }
 
+    // Encrypt the message before storing
+    const encryptedMessageText = encryptMessage(messageText, senderId, receiverId);
+
     // Insert message
     const result = await pool.query(`
       INSERT INTO messages (sender_id, receiver_id, message_text, message_type)
       VALUES ($1, $2, $3, 'text')
       RETURNING id, sender_id, receiver_id, message_text, message_type, is_read, created_at
-    `, [senderId, receiverId, messageText]);
+    `, [senderId, receiverId, encryptedMessageText]);
 
     const message = result.rows[0];
 
@@ -107,14 +119,33 @@ router.post('/', [
       [senderId]
     );
 
+    // Decrypt the message for the response
     const messageWithSender = {
       ...message,
+      message_text: decryptMessage(message.message_text, senderId, receiverId),
       sender_username: senderInfo.rows[0].username,
       sender_avatar: senderInfo.rows[0].avatar_url
     };
 
-    // Skip conversation update for now to avoid errors
-    console.log('Message sent successfully, skipping conversation update');
+    // Update conversation
+    try {
+      await pool.query(`
+        INSERT INTO conversations (user1_id, user2_id, last_message_id, last_message_preview, last_message_type, updated_at)
+        VALUES
+          (LEAST($1, $2), GREATEST($1, $2), $3, $4, $5, CURRENT_TIMESTAMP)
+        ON CONFLICT (user1_id, user2_id)
+        DO UPDATE SET
+          last_message_id = $3,
+          last_message_preview = $4,
+          last_message_type = $5,
+          updated_at = CURRENT_TIMESTAMP
+      `, [parseInt(senderId), parseInt(receiverId), message.id, encryptedMessageText.substring(0, 100), 'text']);
+
+      console.log('Message sent and conversation updated successfully');
+    } catch (convError) {
+      console.error('Error updating conversation:', convError);
+      // Don't fail the message send if conversation update fails
+    }
 
     res.status(201).json({ message: messageWithSender });
   } catch (error) {
@@ -139,13 +170,14 @@ router.get('/', authenticateToken, async (req, res) => {
         u.is_online,
         u.last_seen,
         u.phone_number,
-        COALESCE(c.last_message_preview, m.message_text) as last_message,
-        COALESCE(c.last_message_type, m.message_type) as last_message_type,
-        m.created_at as last_message_time,
-        m.sender_id as last_message_sender_id,
-        m.is_forwarded,
-        m.reply_to_message_id,
-        c.updated_at
+        -- Pick from conversations.last_message_* if present, else from latest message fallback
+        COALESCE(c.last_message_preview, m_latest.message_text) as last_message,
+        COALESCE(c.last_message_type, m_latest.message_type) as last_message_type,
+        m_latest.created_at as last_message_time,
+        m_latest.sender_id as last_message_sender_id,
+        m_latest.is_forwarded,
+        m_latest.reply_to_message_id,
+        GREATEST(c.updated_at, COALESCE(m_latest.created_at, c.updated_at)) as updated_at
       FROM conversations c
       JOIN users u ON (
         CASE 
@@ -153,12 +185,35 @@ router.get('/', authenticateToken, async (req, res) => {
           ELSE c.user1_id
         END = u.id
       )
-      LEFT JOIN messages m ON c.last_message_id = m.id AND m.is_deleted = false
+      LEFT JOIN LATERAL (
+        -- Use the conversation's last_message_id if available and not deleted, otherwise find the latest non-deleted message between the two users
+        SELECT m.*
+        FROM messages m
+        WHERE (
+          (m.id = c.last_message_id AND m.is_deleted = false)
+          OR (
+            c.last_message_id IS NULL AND m.is_deleted = false AND
+            (
+              (m.sender_id = c.user1_id AND m.receiver_id = c.user2_id)
+              OR
+              (m.sender_id = c.user2_id AND m.receiver_id = c.user1_id)
+            )
+          )
+        )
+        ORDER BY m.created_at DESC
+        LIMIT 1
+      ) m_latest ON TRUE
       WHERE c.user1_id = $1 OR c.user2_id = $1
-      ORDER BY c.updated_at DESC
+      ORDER BY updated_at DESC
     `, [currentUserId]);
 
-    res.json({ conversations: result.rows });
+    // Decrypt last messages for the response
+    const decryptedConversations = result.rows.map(conv => ({
+      ...conv,
+      last_message: conv.last_message ? decryptMessage(conv.last_message, conv.other_user_id, currentUserId) : null
+    }));
+
+    res.json({ conversations: decryptedConversations });
   } catch (error) {
     console.error('Get conversations error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -190,13 +245,28 @@ router.put('/:messageId', [
       return res.status(404).json({ error: 'Message not found or unauthorized' });
     }
 
+    // Get original message to know the receiver for encryption
+    const originalMessage = await pool.query(
+      'SELECT sender_id, receiver_id FROM messages WHERE id = $1',
+      [messageId]
+    );
+
+    if (originalMessage.rows.length === 0) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+
+    const { sender_id, receiver_id } = originalMessage.rows[0];
+
+    // Encrypt the edited message
+    const encryptedMessageText = encryptMessage(messageText.trim(), sender_id, receiver_id);
+
     // Update message
     const result = await pool.query(`
-      UPDATE messages 
+      UPDATE messages
       SET message_text = $1, is_edited = true, edited_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
       WHERE id = $2 AND sender_id = $3
       RETURNING id, sender_id, receiver_id, message_text, message_type, is_edited, edited_at, created_at
-    `, [messageText.trim(), messageId, currentUserId]);
+    `, [encryptedMessageText, messageId, currentUserId]);
 
     const updatedMessage = result.rows[0];
 
@@ -206,8 +276,10 @@ router.put('/:messageId', [
       [currentUserId]
     );
 
+    // Decrypt the message for the response
     const messageWithSender = {
       ...updatedMessage,
+      message_text: decryptMessage(updatedMessage.message_text, sender_id, receiver_id),
       sender_username: senderInfo.rows[0].username,
       sender_avatar: senderInfo.rows[0].avatar_url
     };
@@ -285,6 +357,10 @@ router.post('/reply', [
 
     const originalMsg = originalMessage.rows[0];
 
+    // Encrypt the reply message and original message text
+    const encryptedMessageText = encryptMessage(messageText.trim(), senderId, receiverId);
+    const encryptedReplyToText = encryptMessage(originalMsg.message_text, senderId, receiverId);
+
     // Determine message type and prepare file data
     let messageType = 'text';
     let fileDataToStore = null;
@@ -306,13 +382,13 @@ router.post('/reply', [
         reply_to_message_id, reply_to_text, reply_to_sender_name
       )
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      RETURNING id, sender_id, receiver_id, message_text, message_type, file_data, 
-                reply_to_message_id, reply_to_text, reply_to_sender_name, 
+      RETURNING id, sender_id, receiver_id, message_text, message_type, file_data,
+                reply_to_message_id, reply_to_text, reply_to_sender_name,
                 is_read, created_at
     `, [
-      senderId, receiverId, messageText.trim(), messageType, 
+      parseInt(senderId), parseInt(receiverId), encryptedMessageText, messageType,
       fileDataToStore ? JSON.stringify(fileDataToStore) : null,
-      replyToMessageId, originalMsg.message_text, originalMsg.sender_username
+      parseInt(replyToMessageId), encryptedReplyToText, originalMsg.sender_username
     ]);
 
     const message = result.rows[0];
@@ -328,8 +404,11 @@ router.post('/reply', [
       [senderId]
     );
 
+    // Decrypt the message and reply text for the response
     const messageWithSender = {
       ...message,
+      message_text: decryptMessage(message.message_text, senderId, receiverId),
+      reply_to_text: message.reply_to_text ? decryptMessage(message.reply_to_text, senderId, receiverId) : null,
       sender_username: senderInfo.rows[0].username,
       sender_avatar: senderInfo.rows[0].avatar_url
     };
@@ -345,11 +424,16 @@ router.post('/reply', [
         last_message_preview = $4,
         last_message_type = $5,
         updated_at = CURRENT_TIMESTAMP
-    `, [senderId, receiverId, message.id, messageText.trim().substring(0, 100), messageType]);
+    `, [parseInt(senderId), parseInt(receiverId), message.id, messageText.trim().substring(0, 100), messageType]);
 
     res.status(201).json({ message: messageWithSender });
   } catch (error) {
     console.error('Reply message error:', error);
+    console.error('Error details:', {
+      message: error.message,
+      stack: error.stack,
+      code: error.code
+    });
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -440,7 +524,7 @@ router.post('/forward', [
           last_message_preview = $4,
           last_message_type = $5,
           updated_at = CURRENT_TIMESTAMP
-      `, [senderId, receiverId, forwardedMessage.id, originalMsg.message_text.substring(0, 100), originalMsg.message_type]);
+      `, [parseInt(senderId), parseInt(receiverId), forwardedMessage.id, originalMsg.message_text.substring(0, 100), originalMsg.message_type]);
     }
 
     res.status(201).json({ messages: forwardedMessages });

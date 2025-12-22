@@ -12,6 +12,7 @@
     "axios": "^1.11.0",
     "bootstrap": "^5.3.7",
     "browserify-zlib": "^0.2.0",
+    "crypto-js": "^4.2.0",
     "emoji-picker-react": "^4.13.2",
     "https-browserify": "^1.0.0",
     "moment": "^2.30.1",

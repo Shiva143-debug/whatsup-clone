@@ -199,13 +199,48 @@ const MessageBubble = ({
   const renderReplyPreview = () => {
     if (!message.reply_to_message_id) return null;
 
+    const handleReplyClick = () => {
+      // Scroll to original message if possible
+      const originalMessageElement = document.querySelector(`[data-message-id="${message.reply_to_message_id}"]`);
+      if (originalMessageElement) {
+        originalMessageElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        originalMessageElement.classList.add('message-highlight');
+        setTimeout(() => {
+          originalMessageElement.classList.remove('message-highlight');
+        }, 2000);
+      }
+    };
+
     return (
-      <div className="reply-preview bg-light p-2 rounded mb-2 border-start border-primary border-3">
+      <div 
+        className="reply-preview mb-2 p-2 rounded-top" 
+        onClick={handleReplyClick}
+        style={{ 
+          backgroundColor: isOwn ? 'rgba(0, 123, 255, 0.1)' : 'rgba(108, 117, 125, 0.1)',
+          borderLeft: `4px solid ${isOwn ? '#007bff' : '#6c757d'}`,
+          marginLeft: '4px',
+          marginRight: '4px'
+        }}
+      >
         <div className="d-flex align-items-center mb-1">
-          <i className="fas fa-reply text-primary me-2"></i>
-          <small className="text-muted fw-bold">{message.reply_to_sender_name}</small>
+          <i className={`fas fa-reply me-2 ${isOwn ? 'text-primary' : 'text-secondary'}`}></i>
+          <small className={`fw-bold ${isOwn ? 'text-primary' : 'text-secondary'}`}>
+            {message.reply_to_sender_name}
+          </small>
         </div>
-        <div className="text-muted small" style={{ maxHeight: '60px', overflow: 'hidden' }}>
+        <div 
+          className="text-muted small"
+          style={{ 
+            fontSize: '0.8rem',
+            lineHeight: '1.3',
+            maxHeight: '40px',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical'
+          }}
+        >
           {message.reply_to_text}
         </div>
       </div>
@@ -353,16 +388,19 @@ const MessageBubble = ({
         </div>
       )}
       
-      <div className={`message-bubble ${isOwn ? 'own-message' : 'other-message'} position-relative`}>
+      <div 
+        className={`message-bubble ${isOwn ? 'own-message' : 'other-message'} ${message.reply_to_message_id ? 'has-reply' : ''} position-relative`}
+        data-message-id={message.id}
+      >
         {/* Message Actions Dropdown */}
-        <Dropdown className="message-actions position-absolute" style={{ top: '5px', right: isOwn ? '5px' : 'auto', left: !isOwn ? '5px' : 'auto', zIndex: 10 }}>
+        <Dropdown className="message-actions position-absolute" style={{  right: '5px' , zIndex: 10 }}>
           <Dropdown.Toggle 
             variant="link" 
             size="sm" 
             className="p-0 border-0 text-muted opacity-50"
             style={{ fontSize: '12px' }}
           >
-            <i className="fas fa-ellipsis-v"></i>
+            {/* <i className="fas fa-ellipsis-v"></i> */}
           </Dropdown.Toggle>
 
           <Dropdown.Menu>

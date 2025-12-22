@@ -36,3 +36,6 @@ CREATE INDEX IF NOT EXISTS idx_contacts_user_id ON contacts(user_id);
 CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
 CREATE INDEX IF NOT EXISTS idx_conversations_users ON conversations(user1_id, user2_id);
 CREATE INDEX IF NOT EXISTS idx_messages_file_data ON messages USING GIN (file_data);
+
+-- Add chat wallpaper column for users
+ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_wallpaper_url VARCHAR(255);

@@ -57,6 +57,16 @@ export const usersAPI = {
     });
   },
   removeAvatar: () => api.delete('/users/remove-avatar'),
+  updateProfile: (payload) => api.put('/users/profile', payload),
+};
+
+// Settings API
+export const settingsAPI = {
+  setWallpaper: (formData) => api.post('/settings/wallpaper', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
+  clearWallpaper: () => api.delete('/settings/wallpaper'),
+  clearChat: (otherUserId) => api.delete(`/settings/clear-chat/${otherUserId}`)
 };
 
 // Messages API

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { ListGroup, Form, InputGroup, Badge, Spinner, Alert, Button } from 'react-bootstrap';
+import { ListGroup, Form, InputGroup, Badge, Spinner, Alert, Button, Dropdown } from 'react-bootstrap';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
-import { contactsAPI, messagesAPI, usersAPI } from '../../services/api';
+import { contactsAPI, messagesAPI, usersAPI, settingsAPI } from '../../services/api';
 import AddContact from './AddContact';
 import ProfileImageUpload from './ProfileImageUpload';
+import ProfileDetailsModal from './ProfileDetailsModal';
 import moment from 'moment';
 
 const Sidebar = ({ selectedUser, onUserSelect }) => {
@@ -16,9 +17,10 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
   const [error, setError] = useState(null);
   const [showAddContact, setShowAddContact] = useState(false);
   const [showProfileImageUpload, setShowProfileImageUpload] = useState(false);
+  const [lastMessages, setLastMessages] = useState(new Map()); // fallback cache when conversation data missing
   
-  const { user: currentUser, logout } = useAuth();
-  const { onlineUsers } = useSocket();
+  const { user: currentUser, logout, updateUser } = useAuth();
+  const { onlineUsers, socket } = useSocket();
 
   useEffect(() => {
     const fetchData = async () => {
@@ -30,17 +32,8 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
         const contactsList = contactsResponse.data.contacts || [];
         setContacts(contactsList);
         
-        // If no contacts, fetch all users for better UX
-        if (contactsList.length === 0) {
-          try {
-            const usersResponse = await usersAPI.getAllUsers();
-            const usersList = usersResponse.data.users || [];
-            setAllUsers(usersList);
-          } catch (usersError) {
-            console.error('Error fetching users:', usersError);
-            setAllUsers([]);
-          }
-        }
+        // Don't fetch all users - new users should start with empty contact list
+        setAllUsers([]);
         
         // Try to fetch conversations, but don't fail if there are none
         try {
@@ -69,7 +62,45 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
     fetchData();
   }, []);
 
-  // Merge conversations with contacts data
+  // Refresh conversations when new messages are sent/received
+  useEffect(() => {
+    if (!socket) return;
+    const refresh = async () => {
+      try {
+        const conversationsResponse = await messagesAPI.getConversations();
+        setConversations(conversationsResponse.data.conversations || []);
+      } catch (e) {
+        console.warn('Failed to refresh conversations:', e?.message || e);
+      }
+    };
+
+    socket.on('message_sent', refresh);
+    socket.on('new_message', refresh);
+    socket.on('message_edited', refresh);
+    socket.on('message_deleted', refresh);
+
+    return () => {
+      socket.off('message_sent', refresh);
+      socket.off('new_message', refresh);
+      socket.off('message_edited', refresh);
+      socket.off('message_deleted', refresh);
+    };
+  }, [socket]);
+
+  // Also refresh when user selection changes (ensures sidebar shows latest)
+  useEffect(() => {
+    const refreshConversations = async () => {
+      try {
+        const conversationsResponse = await messagesAPI.getConversations();
+        setConversations(conversationsResponse.data.conversations || []);
+      } catch (e) {
+        // ignore
+      }
+    };
+    refreshConversations();
+  }, [selectedUser]);
+
+  // Merge conversations with contacts data (fallback to cached lastMessages if server data missing)
   const conversationsWithContacts = conversations.map(conv => {
     const contact = contacts.find(c => c.id === conv.other_user_id) || {
       id: conv.other_user_id,
@@ -79,8 +110,9 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
       is_online: conv.is_online,
       last_seen: conv.last_seen
     };
-    
-    return {
+
+    // Compose final contact with conversation info
+    const merged = {
       ...contact,
       last_message: conv.last_message,
       last_message_type: conv.last_message_type,
@@ -89,6 +121,17 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
       is_forwarded: conv.is_forwarded,
       reply_to_message_id: conv.reply_to_message_id
     };
+
+    // Fallback: if server did not return last_message, try local cache
+    if (!merged.last_message && lastMessages.has(contact.id)) {
+      const cached = lastMessages.get(contact.id);
+      merged.last_message = cached.last_message;
+      merged.last_message_type = cached.last_message_type || 'text';
+      merged.last_message_time = cached.last_message_time || null;
+      merged.last_message_sender_id = cached.last_message_sender_id || null;
+    }
+
+    return merged;
   });
 
   // Add contacts that don't have conversations yet
@@ -96,19 +139,35 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
     !conversations.some(conv => conv.other_user_id === contact.id)
   );
 
-  // If no contacts, use all users; otherwise use contacts
-  const baseUserList = contacts.length > 0 ? contacts : allUsers;
-  const usersWithoutConversations = baseUserList.filter(user => 
-    !conversations.some(conv => conv.other_user_id === user.id)
-  );
+  // Listen for last message cache updates
+  useEffect(() => {
+    const handler = (e) => {
+      const d = e.detail;
+      if (!d?.otherUserId) return;
+      setLastMessages(prev => {
+        const next = new Map(prev);
+        next.set(d.otherUserId, {
+          last_message: d.last_message,
+          last_message_type: d.last_message_type,
+          last_message_time: d.last_message_time,
+          last_message_sender_id: d.last_message_sender_id
+        });
+        return next;
+      });
+    };
+    window.addEventListener('cacheLastMessage', handler);
+    return () => window.removeEventListener('cacheLastMessage', handler);
+  }, []);
 
-  const allContacts = [...conversationsWithContacts, ...usersWithoutConversations];
+  const allContacts = [...conversationsWithContacts, ...contactsWithoutConversations];
 
   const filteredContacts = allContacts.filter(contact =>
-    contact.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    contact.username?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     (contact.contact_name && contact.contact_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
     (contact.phone_number && contact.phone_number.includes(searchTerm))
   );
+
+  console.log("filteredContacts",filteredContacts)
 
   const handleContactAdded = (newContact) => {
     setContacts(prev => [newContact, ...prev]);
@@ -172,9 +231,46 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
   };
 
   const handleImageUpdate = (updatedUser) => {
-    // The user context is already updated in the ProfileImageUpload component
-    // This callback can be used for any additional actions if needed
-    console.log('Profile image updated:', updatedUser);
+    // Sync user across app
+    updateUser(updatedUser);
+  };
+
+  const handleWallpaperChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const formData = new FormData();
+      formData.append('wallpaper', file);
+      const res = await settingsAPI.setWallpaper(formData);
+      if (res.data?.user) {
+        updateUser(res.data.user);
+      }
+    } catch (err) {
+      console.error('Failed to set wallpaper:', err);
+      alert('Failed to set wallpaper');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleClearChat = async () => {
+    if (!selectedUser) return;
+    if (!window.confirm(`Clear chat with ${selectedUser.contact_name || selectedUser.username}? This cannot be undone.`)) return;
+    try {
+      await settingsAPI.clearChat(selectedUser.id);
+      // Optimistic UI: clear last message for this user in list
+      setConversations(prev => prev.map(c => {
+        if (c.other_user_id === selectedUser.id) {
+          return { ...c, last_message: null, last_message_time: null, last_message_type: 'text' };
+        }
+        return c;
+      }));
+      // Notify chat window to clear messages immediately
+      window.dispatchEvent(new CustomEvent('chatCleared', { detail: { otherUserId: selectedUser.id } }));
+    } catch (err) {
+      console.error('Failed to clear chat:', err);
+      alert('Failed to clear chat');
+    }
   };
 
   const getProfileImage = () => {
@@ -239,9 +335,32 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
             <Button variant="outline-success" size="sm" onClick={() => setShowAddContact(true)} title="Add Contact">
               <i className="fas fa-user-plus"></i>
             </Button>
-            <Button variant="outline-danger" size="sm" onClick={handleLogout} title="Logout">
-              <i className="fas fa-sign-out-alt"></i>
-            </Button>
+            <Dropdown align="end">
+              <Dropdown.Toggle variant="outline-secondary" size="sm" title="Settings" className="d-flex align-items-center justify-content-center">
+                <i className="fas fa-cog"></i>
+              </Dropdown.Toggle>
+              <Dropdown.Menu>
+                <Dropdown.Item onClick={() => document.getElementById('wallpaperFileInput')?.click()}>
+                  <i className="fas fa-image me-2"></i>
+                  Set Wallpaper
+                </Dropdown.Item>
+                <Dropdown.Item onClick={() => handleClearChat()} disabled={!selectedUser}>
+                  <i className="fas fa-trash-alt me-2"></i>
+                  Clear Chat {selectedUser ? `(${selectedUser.contact_name || selectedUser.username})` : ''}
+                </Dropdown.Item>
+                <Dropdown.Item onClick={() => setShowProfileImageUpload(true)}>
+                  <i className="fas fa-user-circle me-2"></i>
+                  Profile
+                </Dropdown.Item>
+                <Dropdown.Divider />
+                <Dropdown.Item onClick={handleLogout} className="text-danger">
+                  <i className="fas fa-sign-out-alt me-2"></i>
+                  Logout
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
+            {/* Hidden file input for wallpaper */}
+            <input id="wallpaperFileInput" type="file" accept="image/*" style={{ display: 'none' }} onChange={handleWallpaperChange} />
           </div>
         </div>
 
@@ -270,7 +389,7 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
           <div className="text-center p-4">
             <i className="fas fa-address-book fa-2x text-muted mb-2"></i>
             <p className="text-muted mb-3">
-              {searchTerm ? 'No users found' : contacts.length === 0 ? 'No users available' : 'No contacts yet'}
+              {searchTerm ? 'No contacts found' : 'No contacts yet'}
             </p>
             {!searchTerm && contacts.length === 0 && (
               <Button variant="success" size="sm" onClick={() => setShowAddContact(true)}>
@@ -340,7 +459,7 @@ const Sidebar = ({ selectedUser, onUserSelect }) => {
                               {formatLastMessage(contact)}
                             </span>
                           ) : (
-                            contact.phone_number
+                            <span className="text-muted fst-italic">Tap to start messaging</span>
                           )}
                         </p>
                         {isOnline && (
